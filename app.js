@@ -1,17 +1,22 @@
 const storageKey = "fehlertext-onlineschule-progress-v1";
 const trainer = window.FEHLERTEXT_DATA || { levels: [] };
+const teacherPassword = "viele_fehler";
 
 const state = {
   activeStudentId: null,
   activeLevelId: trainer.levels[0]?.id || null,
   activeMode: "edit",
   showTeacherDashboard: false,
+  teacherAccessOpen: false,
+  teacherAuthorized: false,
+  teacherMode: false,
   profiles: {},
   timerHandle: null,
   dragContext: null
 };
 
 const elements = {
+  teacherAccessPanel: document.getElementById("teacher-access-panel"),
   studentForm: document.getElementById("student-form"),
   studentNameInput: document.getElementById("student-name-input"),
   studentStatus: document.getElementById("student-status"),
@@ -31,10 +36,12 @@ function loadStore() {
     const parsed = raw ? JSON.parse(raw) : {};
     return {
       profiles: parsed.profiles && typeof parsed.profiles === "object" ? parsed.profiles : {},
-      activeStudentId: typeof parsed.activeStudentId === "string" ? parsed.activeStudentId : null
+      activeStudentId: typeof parsed.activeStudentId === "string" ? parsed.activeStudentId : null,
+      teacherAuthorized: Boolean(parsed.teacherAuthorized),
+      teacherMode: Boolean(parsed.teacherMode)
     };
   } catch {
-    return { profiles: {}, activeStudentId: null };
+    return { profiles: {}, activeStudentId: null, teacherAuthorized: false, teacherMode: false };
   }
 }
 
@@ -43,7 +50,9 @@ function saveStore() {
     storageKey,
     JSON.stringify({
       profiles: state.profiles,
-      activeStudentId: state.activeStudentId
+      activeStudentId: state.activeStudentId,
+      teacherAuthorized: state.teacherAuthorized,
+      teacherMode: state.teacherMode
     })
   );
 }
@@ -70,6 +79,20 @@ function slugify(value = "") {
 
 function tokenize(text = "") {
   return text.trim().split(/\s+/).filter(Boolean);
+}
+
+function normalizePasswordEntry(value = "") {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[_-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function isTeacherPasswordValid(value = "") {
+  return normalizePasswordEntry(value) === normalizePasswordEntry(teacherPassword);
 }
 
 function formatPercent(value) {
@@ -106,6 +129,19 @@ function getActiveLevel() {
 
 function getCurrentProfile() {
   return state.activeStudentId ? state.profiles[state.activeStudentId] || null : null;
+}
+
+function getDisplayProfile() {
+  const profile = getCurrentProfile();
+  if (profile) return profile;
+  if (!state.teacherMode) return null;
+  return {
+    id: "teacher-preview",
+    name: "Lehrvorschau",
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    levels: {}
+  };
 }
 
 function getAvailableModes(level) {
@@ -259,6 +295,7 @@ function getHighestUnlockedLevelId(profile) {
 }
 
 function isLevelUnlocked(levelIndex) {
+  if (state.teacherMode) return true;
   if (levelIndex <= 0) return true;
   const profile = getCurrentProfile();
   if (!profile) return false;
@@ -299,7 +336,7 @@ function setActiveLevel(levelId) {
 }
 
 function getCurrentMetrics() {
-  const profile = getCurrentProfile();
+  const profile = getDisplayProfile();
   const level = getActiveLevel();
   if (!profile || !level) {
     const totalPoints = getLevelTotalPoints(level);
@@ -308,9 +345,76 @@ function getCurrentMetrics() {
   return getLevelMetrics(profile, level);
 }
 
+function getOverallPercent(profile) {
+  const totals = trainer.levels.reduce(
+    (sum, level) => {
+      const metrics = getLevelMetrics(profile, level);
+      return {
+        corrected: sum.corrected + metrics.correctedPoints,
+        total: sum.total + metrics.totalPoints
+      };
+    },
+    { corrected: 0, total: 0 }
+  );
+
+  if (!totals.total) return 0;
+  return (totals.corrected / totals.total) * 100;
+}
+
+function getHighestUnlockedLevelForCurrentContext() {
+  if (state.teacherMode) {
+    return trainer.levels[trainer.levels.length - 1]?.id || trainer.levels[0]?.id || null;
+  }
+  const profile = getCurrentProfile();
+  return profile ? getHighestUnlockedLevelId(profile) : trainer.levels[0]?.id || null;
+}
+
+function getHighestReachedLabel(profile) {
+  let label = trainer.levels[0]?.label || "Kein Level";
+  trainer.levels.forEach((level, index) => {
+    if (index === 0 || hasPassedLevel(profile, trainer.levels[index - 1])) {
+      label = level.label;
+    }
+  });
+  return label;
+}
+
+function getLevelStatusLabel(profile, level, index) {
+  const metrics = getLevelMetrics(profile, level);
+  if (hasPassedLevel(profile, level)) return `bestanden · ${formatPercent(metrics.percent)}`;
+  if (index > 0 && !hasPassedLevel(profile, trainer.levels[index - 1])) return "gesperrt";
+  if (metrics.percent > 0) return `in Arbeit · ${formatPercent(metrics.percent)}`;
+  return "noch offen";
+}
+
+function ensureActiveLevelAllowed() {
+  const currentIndex = trainer.levels.findIndex((entry) => entry.id === state.activeLevelId);
+  if (currentIndex === -1) {
+    state.activeLevelId = trainer.levels[0]?.id || null;
+    return;
+  }
+
+  if (!isLevelUnlocked(currentIndex)) {
+    state.activeLevelId = getHighestUnlockedLevelForCurrentContext();
+  }
+}
+
+function renderTeacherToggleButton() {
+  if (!state.teacherAuthorized) {
+    elements.teacherToggle.textContent = state.teacherAccessOpen
+      ? "Lehrerprofil schliessen"
+      : "Lehrerprofil öffnen";
+    return;
+  }
+
+  elements.teacherToggle.textContent = state.teacherMode
+    ? "Lehrmodus beenden"
+    : "Lehrmodus aktivieren";
+}
+
 function renderStats() {
   const level = getActiveLevel();
-  const profile = getCurrentProfile();
+  const profile = getDisplayProfile();
   const metrics = getCurrentMetrics();
   const levelState = profile && level ? ensureLevelState(profile, level) : null;
 
@@ -318,7 +422,11 @@ function renderStats() {
     {
       label: "Aktives Profil",
       value: profile ? profile.name : "Kein Profil aktiv",
-      meta: profile ? "Lokal gespeichert" : "Bitte Namen laden"
+      meta: state.teacherMode
+        ? "Lehrmodus aktiv"
+        : profile
+          ? "Lokal gespeichert"
+          : "Bitte Namen laden"
     },
     {
       label: "Levelstand",
@@ -348,6 +456,56 @@ function renderStats() {
       `
     )
     .join("");
+}
+
+function renderTeacherAccessPanel() {
+  elements.teacherAccessPanel.classList.toggle("hidden", !state.teacherAccessOpen);
+  if (!state.teacherAccessOpen) {
+    elements.teacherAccessPanel.innerHTML = "";
+    return;
+  }
+
+  elements.teacherAccessPanel.innerHTML = state.teacherAuthorized
+    ? `
+      <div class="teacher-access-wrap">
+        <div>
+          <p class="eyebrow">Lehrerprofil</p>
+          <h2>Lehrmodus freigeschaltet</h2>
+          <p class="section-copy">
+            Im Lehrmodus sind alle Level offen. Zusätzlich siehst du unten den Gesamtfortschritt aller Schülerprofile und die markierten Musterlösungen.
+          </p>
+        </div>
+        <div class="teacher-access-card">
+          <p class="teacher-access-state">${state.teacherMode ? "Lehrmodus ist aktiv." : "Lehrmodus ist bereit."}</p>
+          <div class="teacher-access-actions">
+            <button class="btn primary" type="button" id="teacher-mode-activate">
+              ${state.teacherMode ? "Lehrmodus aktiv" : "Lehrmodus aktivieren"}
+            </button>
+            <button class="btn ghost" type="button" id="teacher-mode-exit">Lehrmodus beenden</button>
+          </div>
+        </div>
+      </div>
+    `
+    : `
+      <div class="teacher-access-wrap">
+        <div>
+          <p class="eyebrow">Lehrerprofil</p>
+          <h2>Passwort eingeben</h2>
+          <p class="section-copy">
+            Nach dem Login werden alle Level freigeschaltet und das Lehrerdashboard zeigt klar, wer wie weit ist.
+          </p>
+        </div>
+        <form id="teacher-access-form" class="teacher-access-form">
+          <label for="teacher-password-input">Passwort</label>
+          <input id="teacher-password-input" name="password" type="password" autocomplete="current-password" placeholder="Passwort eingeben" />
+          <div class="teacher-access-actions">
+            <button class="btn primary" type="submit">Lehrerprofil freischalten</button>
+            <button class="btn ghost" type="button" id="teacher-access-cancel">Schliessen</button>
+          </div>
+          <p class="teacher-access-status" id="teacher-access-status"></p>
+        </form>
+      </div>
+    `;
 }
 
 function renderModeSwitch() {
@@ -404,8 +562,8 @@ function renderLevelNav() {
           </div>
           <p>${escapeHtml(level.focus)}</p>
           <div class="level-button-footer">
-            <span>${unlocked ? formatPercent(metrics.percent) : "gesperrt"}</span>
-            <span>${passed ? "freigeschaltet" : `ab ${level.threshold}%`}</span>
+            <span>${state.teacherMode ? "alle offen" : unlocked ? formatPercent(metrics.percent) : "gesperrt"}</span>
+            <span>${state.teacherMode ? "Lehrmodus" : passed ? "freigeschaltet" : `ab ${level.threshold}%`}</span>
           </div>
         </button>
       `;
@@ -458,6 +616,7 @@ function getTokenWidth(sourceToken, targetToken, currentToken) {
 
 function renderEditTasks(level, profile) {
   const levelState = ensureLevelState(profile, level);
+  const previewOnly = profile.id === "teacher-preview";
 
   return (level.editTasks || [])
     .map((task) => {
@@ -480,6 +639,7 @@ function renderEditTasks(level, profile) {
               value="${escapeHtml(token)}"
               style="width:${width}ch"
               aria-label="Wort ${index + 1}"
+              ${previewOnly ? "disabled" : ""}
             />
           `;
         })
@@ -499,8 +659,8 @@ function renderEditTasks(level, profile) {
           </div>
           <div class="token-editor">${tokenMarkup}</div>
           <div class="task-actions">
-            <button class="btn ghost small" type="button" data-reset-edit="${task.id}">Satz zurücksetzen</button>
-            <p class="task-meta">${solved ? "Alle geplanten Fehler sind korrigiert." : "Sofortkorrektur: Der Zähler aktualisiert sich direkt beim Tippen."}</p>
+            <button class="btn ghost small" type="button" data-reset-edit="${task.id}" ${previewOnly ? "disabled" : ""}>Satz zurücksetzen</button>
+            <p class="task-meta">${previewOnly ? "Lehrvorschau ohne aktives Schülerprofil." : solved ? "Alle geplanten Fehler sind korrigiert." : "Sofortkorrektur: Der Zähler aktualisiert sich direkt beim Tippen."}</p>
           </div>
         </article>
       `;
@@ -510,6 +670,7 @@ function renderEditTasks(level, profile) {
 
 function renderDragTasks(level, profile) {
   const levelState = ensureLevelState(profile, level);
+  const previewOnly = profile.id === "teacher-preview";
 
   return (level.dragTasks || [])
     .map((task) => {
@@ -536,9 +697,10 @@ function renderDragTasks(level, profile) {
                   <button
                     type="button"
                     class="drag-chip"
-                    draggable="true"
+                    draggable="${previewOnly ? "false" : "true"}"
                     data-drag-chip="${task.id}"
                     data-segment-index="${segmentIndex}"
+                    ${previewOnly ? "disabled" : ""}
                   >
                     ${escapeHtml(label)}
                   </button>
@@ -547,8 +709,8 @@ function renderDragTasks(level, profile) {
               .join("")}
           </div>
           <div class="task-actions">
-            <button class="btn ghost small" type="button" data-reset-drag="${task.id}">Reihenfolge zurücksetzen</button>
-            <p class="task-meta">${solved ? "Die Satzstruktur stimmt." : "Die Rückmeldung erfolgt nach jeder Umstellung."}</p>
+            <button class="btn ghost small" type="button" data-reset-drag="${task.id}" ${previewOnly ? "disabled" : ""}>Reihenfolge zurücksetzen</button>
+            <p class="task-meta">${previewOnly ? "Lehrvorschau ohne aktives Schülerprofil." : solved ? "Die Satzstruktur stimmt." : "Die Rückmeldung erfolgt nach jeder Umstellung."}</p>
           </div>
         </article>
       `;
@@ -558,7 +720,7 @@ function renderDragTasks(level, profile) {
 
 function renderTaskPanel() {
   const level = getActiveLevel();
-  const profile = getCurrentProfile();
+  const profile = getDisplayProfile();
   const unlocked = isLevelUnlocked(trainer.levels.findIndex((entry) => entry.id === level.id));
 
   if (!profile) {
@@ -568,7 +730,7 @@ function renderTaskPanel() {
         <p>Gib oben einen Namen ein, damit Fehlerstand, Zeit und Freischaltungen gespeichert werden.</p>
       </div>
     `;
-    return;
+      return;
   }
 
   if (!unlocked) {
@@ -593,6 +755,11 @@ function renderTaskPanel() {
       </div>
       <span class="panel-badge">${escapeHtml(level.label)}</span>
     </div>
+    ${
+      state.teacherMode && !getCurrentProfile()
+        ? '<p class="section-copy">Lehrmodus ohne aktives Schülerprofil: Die Aufgaben werden als Vorschau gezeigt, die eigentlichen Musterlösungen findest du weiter unten im Dashboard.</p>'
+        : ""
+    }
     <div class="task-list">${content}</div>
   `;
 }
@@ -615,17 +782,41 @@ function renderTeacherDashboard() {
   }
 
   const profiles = Object.values(state.profiles).sort((a, b) => a.name.localeCompare(b.name, "de"));
+  const summaryCards = [
+    {
+      label: "Schülerprofile",
+      value: String(profiles.length),
+      meta: "lokal gespeichert"
+    },
+    {
+      label: "Durchschnitt",
+      value: profiles.length
+        ? formatPercent(profiles.reduce((sum, profile) => sum + getOverallPercent(profile), 0) / profiles.length)
+        : "0%",
+      meta: "über alle Level"
+    },
+    {
+      label: "Lehrmodus",
+      value: state.teacherMode ? "aktiv" : "passiv",
+      meta: "alle Level freigeschaltet"
+    }
+  ];
+
   const rows = profiles.length
     ? profiles
         .map((profile) => `
           <tr>
             <th scope="row">${escapeHtml(profile.name)}</th>
-            ${trainer.levels.map((level) => `<td>${formatPercent(getLevelMetrics(profile, level).percent)}</td>`).join("")}
+            <td>${formatPercent(getOverallPercent(profile))}</td>
+            <td>${escapeHtml(getHighestReachedLabel(profile))}</td>
+            ${trainer.levels
+              .map((level, index) => `<td>${escapeHtml(getLevelStatusLabel(profile, level, index))}</td>`)
+              .join("")}
             <td>${escapeHtml(formatDate(profile.updatedAt))}</td>
           </tr>
         `)
         .join("")
-    : `<tr><td colspan="${trainer.levels.length + 2}">Noch keine Schülerprofile auf diesem Gerät gespeichert.</td></tr>`;
+    : `<tr><td colspan="${trainer.levels.length + 4}">Noch keine Schülerprofile auf diesem Gerät gespeichert.</td></tr>`;
 
   const solutions = trainer.levels
     .map((level) => {
@@ -681,11 +872,26 @@ function renderTeacherDashboard() {
       </div>
       <span class="panel-badge">Lokal auf diesem Gerät</span>
     </div>
+    <div class="teacher-summary-grid">
+      ${summaryCards
+        .map(
+          (card) => `
+            <article class="summary-card teacher-summary-card">
+              <strong>${escapeHtml(card.value)}</strong>
+              <span>${escapeHtml(card.label)}</span>
+              <small>${escapeHtml(card.meta)}</small>
+            </article>
+          `
+        )
+        .join("")}
+    </div>
     <div class="teacher-table-wrap">
       <table class="teacher-table">
         <thead>
           <tr>
             <th>Schüler*in</th>
+            <th>Gesamt</th>
+            <th>Freigeschaltet bis</th>
             ${trainer.levels.map((level) => `<th>${escapeHtml(level.shortLabel)}</th>`).join("")}
             <th>Zuletzt aktiv</th>
           </tr>
@@ -709,7 +915,10 @@ function renderStudentStatus() {
 }
 
 function renderAll() {
+  ensureActiveLevelAllowed();
   syncModeWithLevel();
+  renderTeacherToggleButton();
+  renderTeacherAccessPanel();
   renderStudentStatus();
   renderStats();
   renderModeSwitch();
@@ -742,6 +951,57 @@ function handleModeClick(event) {
   if (!button) return;
   state.activeMode = button.dataset.modeButton;
   renderAll();
+}
+
+function handleTeacherAccessSubmit(event) {
+  event.preventDefault();
+  const form = event.target.closest("#teacher-access-form");
+  if (!form) return;
+  const password = new FormData(form).get("password");
+  const status = document.getElementById("teacher-access-status");
+
+  if (!isTeacherPasswordValid(String(password || ""))) {
+    if (status) status.textContent = "Das Passwort stimmt noch nicht.";
+    return;
+  }
+
+  state.teacherAuthorized = true;
+  state.teacherMode = true;
+  state.showTeacherDashboard = true;
+  state.teacherAccessOpen = true;
+  state.activeLevelId = trainer.levels[trainer.levels.length - 1]?.id || state.activeLevelId;
+  saveStore();
+  renderAll();
+}
+
+function handleTeacherAccessClick(event) {
+  const cancel = event.target.closest("#teacher-access-cancel");
+  if (cancel) {
+    state.teacherAccessOpen = false;
+    renderAll();
+    return;
+  }
+
+  const activate = event.target.closest("#teacher-mode-activate");
+  if (activate) {
+    state.teacherMode = true;
+    state.showTeacherDashboard = true;
+    state.teacherAccessOpen = true;
+    state.activeLevelId = trainer.levels[trainer.levels.length - 1]?.id || state.activeLevelId;
+    saveStore();
+    renderAll();
+    return;
+  }
+
+  const exit = event.target.closest("#teacher-mode-exit");
+  if (exit) {
+    state.teacherMode = false;
+    state.showTeacherDashboard = false;
+    state.teacherAccessOpen = false;
+    state.activeLevelId = getHighestUnlockedLevelForCurrentContext();
+    saveStore();
+    renderAll();
+  }
 }
 
 function handleLevelClick(event) {
@@ -890,6 +1150,8 @@ function ensureTimer() {
 }
 
 function bindEvents() {
+  elements.teacherAccessPanel.addEventListener("submit", handleTeacherAccessSubmit);
+  elements.teacherAccessPanel.addEventListener("click", handleTeacherAccessClick);
   elements.studentForm.addEventListener("submit", handleStudentSubmit);
   elements.modeSwitch.addEventListener("click", handleModeClick);
   elements.levelNav.addEventListener("click", handleLevelClick);
@@ -899,11 +1161,22 @@ function bindEvents() {
   elements.taskPanel.addEventListener("dragover", handleDragOver);
   elements.taskPanel.addEventListener("drop", handleDrop);
   elements.teacherToggle.addEventListener("click", () => {
-    state.showTeacherDashboard = !state.showTeacherDashboard;
-    elements.teacherToggle.textContent = state.showTeacherDashboard
-      ? "Lehrerdashboard ausblenden"
-      : "Lehrerdashboard einblenden";
-    renderTeacherDashboard();
+    if (!state.teacherAuthorized) {
+      state.teacherAccessOpen = !state.teacherAccessOpen;
+      renderAll();
+      return;
+    }
+
+    state.teacherMode = !state.teacherMode;
+    state.showTeacherDashboard = state.teacherMode;
+    state.teacherAccessOpen = state.teacherMode;
+    if (state.teacherMode) {
+      state.activeLevelId = trainer.levels[trainer.levels.length - 1]?.id || state.activeLevelId;
+    } else {
+      state.activeLevelId = getHighestUnlockedLevelForCurrentContext();
+    }
+    saveStore();
+    renderAll();
   });
 }
 
@@ -911,6 +1184,9 @@ function init() {
   const store = loadStore();
   state.profiles = store.profiles;
   state.activeStudentId = store.activeStudentId;
+  state.teacherAuthorized = store.teacherAuthorized;
+  state.teacherMode = store.teacherMode;
+  state.showTeacherDashboard = state.teacherMode;
 
   if (state.activeStudentId && state.profiles[state.activeStudentId]) {
     elements.studentNameInput.value = state.profiles[state.activeStudentId].name;
