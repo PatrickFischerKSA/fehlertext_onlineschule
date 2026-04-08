@@ -541,12 +541,14 @@ input {
 }
 
 .token-input {
+  box-sizing: content-box;
   padding: 10px 12px;
   border-radius: 14px;
   border: 1px solid rgba(97, 63, 40, 0.16);
   background: rgba(255, 255, 255, 0.96);
   color: var(--ink);
   min-width: 4ch;
+  max-width: none;
 }
 
 .token-input:focus {

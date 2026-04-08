@@ -611,7 +611,7 @@ function renderLevelPanel() {
 
 function getTokenWidth(sourceToken, targetToken, currentToken) {
   const longest = Math.max(sourceToken.length, targetToken.length, currentToken.length, 2);
-  return Math.min(Math.max(longest + 1, 4), 20);
+  return Math.min(Math.max(longest + 2, 4), 28);
 }
 
 function renderEditTasks(level, profile) {
@@ -637,7 +637,7 @@ function renderEditTasks(level, profile) {
               data-edit-input="${task.id}"
               data-token-index="${index}"
               value="${escapeHtml(token)}"
-              style="width:${width}ch"
+              style="width:calc(${width}ch + 0.75rem)"
               aria-label="Wort ${index + 1}"
               ${previewOnly ? "disabled" : ""}
             />
