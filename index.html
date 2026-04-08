@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Fehlertext Online-Schule</title>
+    <meta
+      name="description"
+      content="Dreistufige Fehlertext-Übung zur Online-Matura mit Sofortkorrektur, Zeitmessung, Freischaltung und Lehrerdashboard."
+    />
+    <meta name="theme-color" content="#9a613f" />
+    <link rel="stylesheet" href="styles.css?v=20260408a" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="hero panel">
+        <div class="hero-copy">
+          <p class="eyebrow">Deutsch | Fehlertext</p>
+          <h1>Online-Schule</h1>
+          <p class="lead">
+            Diese Übung basiert auf dem Artikel
+            <strong>«Café statt Klassenzimmer: 18-Jährige organisiert ihre Matura selbst»</strong>.
+            Die Fehler sind bewusst sinnvoll eingebaut, aber für Lernende nicht vor-markiert: Im
+            Bearbeitungsmodus sind alle Wörter editierbar, sodass die Lösung nicht schon aus dem
+            Layout erraten werden kann.
+          </p>
+          <div class="hero-pills">
+            <span class="hero-pill">Level 1: 15 Basisfehler</span>
+            <span class="hero-pill">Level 2: +15 Grammatikfehler</span>
+            <span class="hero-pill">Level 3: +10 Syntax/Kongruenz</span>
+          </div>
+        </div>
+
+        <aside class="hero-side">
+          <div class="note-card">
+            <p class="note-label">Arbeitsmodi</p>
+            <p><strong>Buchstaben verändern</strong> trainiert Rechtschreibung, Gross-/Kleinschreibung, Kommas, Fälle, Zeiten und Konjugation.</p>
+            <p><strong>Satzbau mit Drag-and-drop</strong> trainiert Syntax und Satzbau auf dem höchsten Niveau.</p>
+          </div>
+          <div class="note-card">
+            <p class="note-label">Freischaltung</p>
+            <p>Das nächste Level wird erst aktiviert, wenn im vorherigen mindestens 80&nbsp;% erreicht sind.</p>
+          </div>
+          <button class="btn ghost" id="teacher-toggle" type="button">Lehrerdashboard einblenden</button>
+        </aside>
+      </header>
+
+      <section class="panel identity-panel">
+        <div>
+          <p class="eyebrow">Schülerprofil</p>
+          <h2>Profile lokal speichern</h2>
+          <p class="section-copy">
+            Jeder Name wird lokal auf diesem Gerät gespeichert. So kann das Dashboard den
+            Fortschritt aller angelegten Schülerprofile anzeigen.
+          </p>
+        </div>
+        <form id="student-form" class="student-form">
+          <label for="student-name-input">Schüler*in</label>
+          <div class="student-input-row">
+            <input
+              id="student-name-input"
+              name="student"
+              type="text"
+              autocomplete="off"
+              placeholder="z. B. Nora Keller"
+            />
+            <button class="btn primary" type="submit">Profil laden</button>
+          </div>
+          <p class="status-text" id="student-status">Noch kein Profil aktiv.</p>
+        </form>
+      </section>
+
+      <section class="dashboard">
+        <div class="stats-grid" id="stats-grid"></div>
+        <section class="panel mode-panel">
+          <p class="eyebrow">Arbeitsmodus</p>
+          <div class="mode-switch" id="mode-switch"></div>
+          <p class="mode-hint" id="mode-hint"></p>
+        </section>
+      </section>
+
+      <div class="workspace">
+        <aside class="panel level-rail">
+          <div class="section-head compact">
+            <div>
+              <p class="eyebrow">Niveaus</p>
+              <h2>Drei Lernstufen</h2>
+            </div>
+          </div>
+          <div class="level-nav" id="level-nav"></div>
+        </aside>
+
+        <main class="focus-column">
+          <section class="panel level-panel" id="level-panel"></section>
+          <section class="panel task-panel" id="task-panel"></section>
+          <section class="panel teacher-dashboard hidden" id="teacher-dashboard"></section>
+        </main>
+      </div>
+    </div>
+
+    <script src="data.js?v=20260408a"></script>
+    <script src="app.js?v=20260408a"></script>
+  </body>
+</html>
